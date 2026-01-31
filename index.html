@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SADC WeatherGuard Pro - Live Data</title>
+    
+    <!-- PWA MANIFEST LINK -->
+    <link rel="manifest" href="./manifest.json">
+    <meta name="theme-color" content="#00a8e8">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="apple-touch-icon" href="./icons/icon-192.png">
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    
+    <style>
+        :root {
+            --bg-dark: #1b1b1b;
+            --panel-bg: rgba(25, 25, 25, 0.98);
+            --accent-blue: #00a8e8;
+            --accent-red: #e74c3c;
+            --accent-orange: #e67e22;
+            --accent-green: #2ecc71;
+            --accent-gold: #f1c40f;
+            --text-main: #ffffff;
+            --text-muted: #bdc3c7;
+            --sidebar-width: 400px;
+            --header-height: 60px;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            height: 100vh;
+            width: 100vw;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* --- Header --- */
+        header {
+            height: var(--header-height);
+            background: rgba(0,0,0,0.95);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 15px;
+            border-bottom: 1px solid #333;
+            z-index: 1000;
+            flex-shrink: 0;
+        }
+
+        .brand { font-size: 1rem; font-weight: bold; display: flex; align-items: center; gap: 8px; }
+        .brand span { color: var(--accent-blue); }
+        .brand-icon { font-size: 1.2rem; }
+
+        .header-controls { display: flex; gap: 8px; align-items: center; }
+
+        .btn {
+            background: #333; color: white; border: 1px solid #555;
+            padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 0.8rem;
+            transition: all 0.2s; display: flex; align-items: center; gap: 5px;
+        }
+        .btn:hover { background: #444; }
+        .btn.active { background: var(--accent-blue); border-color: var(--accent-blue); }
+        
+        .voice-btn { border-radius: 50%; width: 32px; height: 32px; padding: 0; justify-content: center; }
+        .voice-btn.speaking { background: var(--accent-green); border-color: var(--accent-green); animation: pulse 1s infinite; }
+        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(46, 204, 113, 0.7); } 70% { box-shadow: 0 0 0 8px rgba(46, 204, 113, 0); } 100% { box-shadow: 0 0 0 0 rgba(46, 204, 113, 0); } }
+
+        .info-btn { background: transparent; border: 1px solid #555; font-size: 1.2rem; width: 32px; height: 32px; padding: 0; justify-content: center; }
+        .info-btn:hover { background: #444; }
+
+        .mobile-menu-btn {
+            display: none; background: transparent; border: 1px solid #555;
+            color: white; padding: 5px 10px; border-radius: 4px; cursor: pointer;
+        }
+
+        /* --- Main Layout --- */
+        main { flex: 1; display: flex; position: relative; overflow: hidden; }
+
+        /* Map Container */
+        #map-container { flex: 1; position: relative; background: #0f1115; z-index: 1; min-width: 0; }
+        
+        /* Leaflet Dark Mode */
+        .leaflet-layer, .leaflet-control-zoom-in, .leaflet-control-zoom-out, .leaflet-control-attribution { filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%); }
+        .leaflet-container { background: #0f1115; }
+
+        /* Sidebar */
+        aside {
+            width: var(--sidebar-width);
+            background: var(--panel-bg);
+            border-left: 1px solid #444;
+            display: flex;
+            flex-direction: column;
+            z-index: 500;
+            transition: transform 0.3s ease-in-out, width 0.3s ease-in-out;
+            flex-shrink: 0;
+            position: relative;
+        }
+
+        /* Desktop State */
+        @media (min-width: 769px) {
+            aside.collapsed { width: 0; border: none; overflow: hidden; }
+            #sidebar-toggle {
+                position: absolute; left: -40px; top: 20px; width: 40px; height: 40px; 
+                background: var(--panel-bg); border: 1px solid #555; border-right: none; 
+                border-radius: 8px 0 0 8px; color: white; display: flex; align-items: center; 
+                justify-content: center; cursor: pointer; z-index: 1001; font-size: 1.2rem;
+                box-shadow: -2px 2px 5px rgba(0,0,0,0.5); transition: left 0.3s;
+            }
+            aside.collapsed #sidebar-toggle { left: 0; border-radius: 8px 0 0 8px; }
+        }
+
+        /* Mobile State */
+        @media (max-width: 768px) {
+            .mobile-menu-btn { display: block; }
+            aside { position: absolute; right: 0; top: 0; bottom: 0; width: 100%; height: 100%; transform: translateX(100%); box-shadow: -5px 0 15px rgba(0,0,0,0.5); }
+            aside.open { transform: translateX(0); }
+            #sidebar-toggle { display: none; }
+            .map-overlay { top: 10px; left: 10px; right: 10px; max-width: none; }
+        }
+
+        .chat-header { padding: 15px; border-bottom: 1px solid #444; font-weight: 600; display: flex; justify-content: space-between; background: #222; flex-shrink: 0; white-space: nowrap; }
+        
+        .chat-messages { 
+            flex: 1; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; 
+            gap: 12px; background: #181818; min-height: 0; scroll-behavior: smooth;
+        }
+        .chat-messages::-webkit-scrollbar { width: 6px; }
+        .chat-messages::-webkit-scrollbar-track { background: #181818; }
+        .chat-messages::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
+
+        .message { max-width: 95%; padding: 10px 14px; border-radius: 10px; font-size: 0.9rem; line-height: 1.4; word-wrap: break-word; animation: fadeIn 0.3s; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .bot-msg { background: #2c3e50; align-self: flex-start; border-bottom-left-radius: 2px; border: 1px solid #34495e; }
+        .user-msg { background: var(--accent-blue); color: white; align-self: flex-end; border-bottom-right-radius: 2px; }
+        
+        .report-card { background: #222; border-left: 4px solid #777; padding: 12px; border-radius: 4px; margin-bottom: 10px; }
+        .critique { border-color: var(--accent-red); }
+        .eleve { border-color: var(--accent-orange); }
+        .modere { border-color: var(--accent-yellow); }
+        
+        .report-header { display: flex; justify-content: space-between; margin-bottom: 8px; font-weight: bold; border-bottom: 1px solid #333; padding-bottom: 5px; }
+        
+        .data-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 0.8rem; color: #aaa; margin-top: 8px; }
+        .data-val { color: #fff; font-weight: 600; display: block; }
+        
+        .tech-section { margin-top: 10px; padding: 8px; background: rgba(0,0,0,0.2); border-radius: 4px; border: 1px solid #333; }
+        .tech-label { font-size: 0.75rem; color: var(--accent-blue); text-transform: uppercase; font-weight: bold; margin-bottom: 4px; }
+        .tech-row { display: flex; justify-content: space-between; font-size: 0.8rem; margin-bottom: 2px; color: #ddd; }
+        .rice-badge { background: rgba(241, 196, 15, 0.2); color: var(--accent-gold); padding: 2px 6px; border-radius: 4px; font-size: 0.7rem; }
+
+        .chat-input-area { padding: 15px; border-top: 1px solid #444; display: flex; gap: 10px; background: #222; flex-shrink: 0; }
+        input { flex: 1; background: #111; border: 1px solid #444; padding: 10px; color: white; border-radius: 20px; outline: none; }
+        input:focus { border-color: var(--accent-blue); }
+
+        .send-btn { background: var(--accent-blue); border: none; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; color: white; display: flex; align-items: center; justify-content: center; }
+
+        /* Map Overlay */
+        .map-overlay {
+            position: absolute; top: 20px; left: 20px; z-index: 1000;
+            background: rgba(0,0,0,0.85); padding: 15px; border-radius: 8px;
+            border: 1px solid #555; max-width: 300px; backdrop-filter: blur(4px);
+        }
+        .map-overlay h4 { color: var(--accent-blue); margin-bottom: 8px; font-size: 0.9rem; text-transform: uppercase; }
+        .map-overlay p { font-size: 0.8rem; color: #ccc; margin-bottom: 10px; }
+        .scan-btn-map { width: 100%; background: linear-gradient(45deg, #c0392b, #e74c3c); border: none; color: white; padding: 8px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 0.8rem; }
+        .scan-btn-map:hover { box-shadow: 0 0 10px rgba(231, 76, 60, 0.5); }
+        
+        .live-badge {
+            background: var(--accent-green); color: black; padding: 2px 6px; 
+            border-radius: 4px; font-size: 0.65rem; font-weight: bold; text-transform: uppercase;
+            display: inline-block; margin-left: 5px;
+        }
+
+        /* --- MODAL STYLE (Credits) --- */
+        .modal {
+            display: none; 
+            position: fixed; 
+            z-index: 2000; 
+            left: 0; top: 0; 
+            width: 100%; height: 100%; 
+            background-color: rgba(0,0,0,0.8); 
+            backdrop-filter: blur(5px);
+            align-items: center; justify-content: center;
+        }
+        .modal.show { display: flex; }
+
+        .modal-content {
+            background-color: #222; 
+            border: 1px solid var(--accent-blue); 
+            padding: 25px; 
+            border-radius: 10px; 
+            width: 90%; max-width: 400px; 
+            text-align: center;
+            box-shadow: 0 0 20px rgba(0, 168, 232, 0.3);
+            animation: fadeIn 0.3s;
+        }
+
+        .modal-title {
+            color: var(--accent-blue); font-size: 1.2rem; margin-bottom: 10px; font-weight: bold;
+        }
+        .modal-text { color: #ccc; margin-bottom: 20px; font-size: 0.9rem; line-height: 1.5; }
+        .modal-contact { margin-bottom: 20px; }
+        .modal-contact a { color: white; text-decoration: none; display: block; margin: 5px 0; padding: 8px; background: #333; border-radius: 5px; transition: background 0.2s; }
+        .modal-contact a:hover { background: #444; color: var(--accent-blue); }
+        .close-modal-btn {
+            background: var(--accent-blue); color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; font-weight: bold;
+        }
+        .close-modal-btn:hover { background: #008fcc; }
+
+        /* PWA Install Button Style */
+        #pwa-install-btn {
+            display: none;
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: var(--accent-blue);
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 50px;
+            font-weight: bold;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+            z-index: 9999;
+            cursor: pointer;
+            animation: fadeIn 0.5s;
+        }
+        #pwa-install-btn:hover { background: #0096c7; transform: translateY(-2px); transition: all 0.2s; }
+
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="brand">
+        <span class="brand-icon">🌪️</span>
+        <span>SADC WeatherGuard <span style="font-size:0.7em; color:var(--accent-green)">LIVE</span></span>
+    </div>
+    <div class="header-controls">
+        <button class="mobile-menu-btn" id="mobile-menu-btn" onclick="toggleSidebarMobile()">💬</button>
+        <button class="btn active" id="lang-fr" onclick="changeLang('fr')">FR</button>
+        <button class="btn" id="lang-en" onclick="changeLang('en')">EN</button>
+        <button class="btn voice-btn" id="voice-btn" title="Voice Assistant">🔇</button>
+        <button class="btn info-btn" onclick="toggleCreditsModal()" title="About / À propos">ℹ️</button>
+    </div>
+</header>
+
+<main>
+    <div id="map-container">
+        <div class="map-overlay">
+            <h4 data-i18n="surveillance_center">Centre INSTAT / BNGRC</h4>
+            <p id="current-country-display" data-i18n="select_country">Sélectionnez ou tapez une région...</p>
+            <button class="scan-btn-map" id="scan-btn" style="margin-top:10px;" data-i18n="scan_risks">SCAN RISKS</button>
+        </div>
+    </div>
+
+    <aside id="sidebar">
+        <div id="sidebar-toggle">◀</div>
+        <div class="chat-header">
+            <span data-i18n="ai_assistant">Assistant IA (Live Data)</span>
+            <button onclick="toggleSidebarMobile()" style="background:none; border:none; color:white; font-size:1.2rem; cursor:pointer;" class="mobile-close-btn">✕</button>
+        </div>
+        <div class="chat-messages" id="chat-history">
+        </div>
+        <div class="chat-input-area">
+            <input type="text" id="user-input" placeholder="Commande: Scan Toamasina...">
+            <button class="send-btn" id="send-btn">➤</button>
+        </div>
+    </aside>
+</main>
+
+<!-- BOUTON INSTALLER PWA (Généré par JS) -->
+<button id="pwa-install-btn">Installer l'App</button>
+
+<!-- MODAL CREDITS (M&G CONSULTING) -->
+<div id="credits-modal" class="modal">
+    <div class="modal-content">
+        <h2 class="modal-title">SADC WeatherGuard Pro</h2>
+        <p class="modal-text">
+            Application développée par <br>
+            <strong style="color: white; font-size: 1.1rem;">M&G Consulting / Madagascar</strong>
+        </p>
+        
+        <div class="modal-contact">
+            <a href="mailto:gelasemi@gmail.com">📧 gelasemi@gmail.com</a>
+            <a href="tel:+261385858696">📞 +261 38 58 586 96</a>
+        </div>
+
+        <button class="close-modal-btn" onclick="toggleCreditsModal()">Fermer</button>
+    </div>
+</div>
+
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+<script>
+/**
+ * BASE DE DONNÉES SADC
+ */
+const DATA_HUB = {
+    madagascar: {
+        name: { fr: "Madagascar", en: "Madagascar" },
+        coords: [-18.7, 46.8],
+        regions: [
+            { name: {fr: "Analamanga", en: "Analamanga"}, coords: [-18.8, 47.5], pop: 4000000, density: "240 hab/km²", hdi: "Élevé (Relatif)", econ: "Tertiaire, Riz, Industrie", rivers: "Ikopa, Sisaony", flood_risk: "Élevé (Plaine de Tana)", rice_prod: "~380 000 t", risk_level: "High" },
+            { name: {fr: "Vakinankaratra", en: "Vakinankaratra"}, coords: [-19.8, 47.0], pop: 2200000, density: "132 hab/km²", hdi: "Moyen", econ: "Élevage laitier, Légumes, Industrie", rivers: "Mania", flood_risk: "Moyen (Crues locales)", rice_prod: "~450 000 t", risk_level: "Medium" },
+            { name: {fr: "Atsimo Andrefana", en: "Atsimo Andrefana"}, coords: [-22.0, 43.5], pop: 1500000, density: "23 hab/km²", hdi: "Faible", econ: "Maïs, Mines (Charbon), Tourisme", rivers: "Onilahy, Mangoky", flood_risk: "Critique (Zones côtières)", rice_prod: "Faible", risk_level: "High" },
+            { name: {fr: "Sofia", en: "Sofia"}, coords: [-15.0, 48.0], pop: 1500000, density: "30 hab/km²", hdi: "Faible", econ: "Riz (2ème grenier), Tabac", rivers: "Sofia", flood_risk: "Moyen", rice_prod: "~550 000 t", risk_level: "Medium" },
+            { name: {fr: "Haute Matsiatra", en: "Haute Matsiatra"}, coords: [-21.4, 47.0], pop: 1400000, density: "66 hab/km²", hdi: "Moyen", econ: "Vin, Riz, Thé", rivers: "Matsiatra", flood_risk: "Faible (Montagneux)", rice_prod: "Moyen", risk_level: "Low" },
+            { name: {fr: "Atsinanana", en: "Atsinanana"}, coords: [-17.8, 49.2], pop: 1500000, density: "68 hab/km²", hdi: "Moyen", econ: "Port (Commerce), Litchi, Graphite", rivers: "Pangalanes, Ivoloina", flood_risk: "Maximal (Cyclones/Mer)", rice_prod: "~280 000 t", risk_level: "High" },
+            { name: {fr: "Vatovavy", en: "Vatovavy"}, coords: [-21.2, 48.5], pop: 1000000, density: "142 hab/km²", hdi: "Moyen", econ: "Épices, Café", rivers: "Mananjary", flood_risk: "Élevé (Submersion)", rice_prod: "Local", risk_level: "High" },
+            { name: {fr: "Fitovinany", en: "Fitovinany"}, coords: [-22.0, 48.0], pop: 900000, density: "71 hab/km²", hdi: "Moyen", econ: "Clous de girofle, Pêche", rivers: "Manampatrana", flood_risk: "Élevé (Érosion côtière)", rice_prod: "Local", risk_level: "High" },
+            { name: {fr: "Alaotra-Mangoro", en: "Alaotra-Mangoro"}, coords: [-17.8, 48.5], pop: 1200000, density: "38 hab/km²", hdi: "Moyen", econ: "Riz (1er grenier), Chrome", rivers: "Mangoro", flood_risk: "Critique (Cuvette Lac)", rice_prod: "~700 000 t", risk_level: "Critical" },
+            { name: {fr: "Anosy", en: "Anosy"}, coords: [-25.0, 46.0], pop: 850000, density: "33 hab/km²", hdi: "Moyen", econ: "Mines (Ilménite), Élevage", rivers: "Mandrare", flood_risk: "Moyen (Érosion)", rice_prod: "Local", risk_level: "Medium" },
+            { name: {fr: "Androy", en: "Androy"}, coords: [-25.0, 45.0], pop: 900000, density: "46 hab/km²", hdi: "Faible", econ: "Élevage bovin, Sisal", rivers: "Manambovo", flood_risk: "Faible (Sécheresse)", rice_prod: "Très faible", risk_level: "Low" },
+            { name: {fr: "Sava", en: "Sava"}, coords: [-14.0, 50.0], pop: 1100000, density: "43 hab/km²", hdi: "Moyen+", econ: "Vanille (Or vert), Bois de rose", rivers: "Lokoho", flood_risk: "Moyen", rice_prod: "~200 000 t", risk_level: "Medium" },
+            { name: {fr: "Diana", en: "Diana"}, coords: [-12.5, 49.0], pop: 850000, density: "44 hab/km²", hdi: "Moyen+", econ: "Tourisme, Sucre, Cacao", rivers: "Mahavavy, Sambirano", flood_risk: "Moyen (Zones basses)", rice_prod: "Local", risk_level: "Medium" },
+            { name: {fr: "Boeny", en: "Boeny"}, coords: [-16.0, 46.0], pop: 900000, density: "29 hab/km²", hdi: "Moyen", econ: "Riz, Crevettes, Port", rivers: "Betsiboka", flood_risk: "Élevé (Embouchure)", rice_prod: "~320 000 t", risk_level: "High" },
+            { name: {fr: "Analanjirofo", en: "Analanjirofo"}, coords: [-16.5, 49.5], pop: 1100000, density: "50 hab/km²", hdi: "Moyen", econ: "Girofle, Vanille, Pêche", rivers: "Maningory", flood_risk: "Élevé (Cyclones)", rice_prod: "Local", risk_level: "High" },
+            { name: {fr: "Amoron'i Mania", en: "Amoron'i Mania"}, coords: [-20.0, 46.5], pop: 850000, density: "53 hab/km²", hdi: "Moyen", econ: "Artisanat, Riz, Élevage", rivers: "Mania", flood_risk: "Faible", rice_prod: "Local", risk_level: "Low" },
+            { name: {fr: "Itasy", en: "Itasy"}, coords: [-19.0, 47.0], pop: 850000, density: "121 hab/km²", hdi: "Moyen", econ: "Poissons, Fruits, Agriculture", rivers: "Lily", flood_risk: "Moyen", rice_prod: "Local", risk_level: "Medium" },
+            { name: {fr: "Bongolava", en: "Bongolava"}, coords: [-18.0, 46.5], pop: 650000, density: "39 hab/km²", hdi: "Faible", econ: "Élevage bovin, Maïs", rivers: "Mahajilo", flood_risk: "Faible", rice_prod: "~190 000 t", risk_level: "Low" },
+            { name: {fr: "Atsimo Atsinanana", en: "Atsimo Atsinanana"}, coords: [-23.0, 48.0], pop: 1000000, density: "53 hab/km²", hdi: "Faible", econ: "Café, Poivre, Manioc", rivers: "Itomampy", flood_risk: "Élevé (Enclavement)", rice_prod: "Local", risk_level: "High" },
+            { name: {fr: "Menabe", en: "Menabe"}, coords: [-20.0, 44.0], pop: 700000, density: "15 hab/km²", hdi: "Faible", econ: "Tourisme (Baobabs), Sucre", rivers: "Tsiribihina", flood_risk: "Élevé (Crues fluviales)", rice_prod: "~220 000 t", risk_level: "High" },
+            { name: {fr: "Betsiboka", en: "Betsiboka"}, coords: [-16.0, 47.0], pop: 350000, density: "12 hab/km²", hdi: "Faible", econ: "Mines d'Or, Élevage", rivers: "Betsiboka", flood_risk: "Moyen", rice_prod: "Faible", risk_level: "Medium" },
+            { name: {fr: "Melaky", en: "Melaky"}, coords: [-18.0, 44.0], pop: 330000, density: "8 hab/km²", hdi: "Très Faible", econ: "Pêche, Mines, Élevage", rivers: "Manambolo", flood_risk: "Moyen (Zones isolées)", rice_prod: "Très faible", risk_level: "Medium" },
+            { name: {fr: "Ihorombe", en: "Ihorombe"}, coords: [-22.0, 46.0], pop: 400000, density: "15 hab/km²", hdi: "Très Faible", econ: "Élevage extensif, Tourisme", rivers: "Menarandra", flood_risk: "Faible", rice_prod: "Très faible", risk_level: "Low" }
+        ]
+    },
+    mozambique: {
+        name: { fr: "Mozambique", en: "Mozambique" },
+        coords: [-18.6, 35.5],
+        regions: [{ name: {fr: "Cabo Delgado", en: "Cabo Delgado"}, coords: [-12.0, 39.0], pop: 450000, density: "10 hab/km²", hdi: "Faible", econ: "Gaz Naturel", rivers: "Rovuma", flood_risk: "Élevé", rice_prod: "Local", risk_level: "High" }]
+    },
+    safrica: {
+        name: { fr: "Afrique du Sud", en: "South Africa" },
+        coords: [-30.5, 25.0],
+        regions: [{ name: {fr: "KwaZulu-Natal", en: "KwaZulu-Natal"}, coords: [-28.5, 30.5], pop: 120000, density: "100 hab/km²", hdi: "Élevé", econ: "Industrie, Port", rivers: "Tugela", flood_risk: "Sévère", rice_prod: "Néant", risk_level: "Medium" }]
+    }
+};
+
+const TRANSLATIONS = {
+    fr: {
+        select_country: "Sélectionnez ou tapez une région...",
+        scan_risks: "SCAN RISKS (LIVE)",
+        ai_assistant: "Assistant IA (Live Data)",
+        scraping: "🌐 Connexion API Open-Meteo...",
+        report_title: "📊 RAPPORT LIVE - ",
+        wind_brought: "Vent Max (6h)",
+        rain_brought: "Pluie Totale (6h)",
+        flood_severity: "Gravité Inondation",
+        submerged_area: "Surface Submergée (Est.)",
+        human_impact: "⚠️ IMPACT HUMAIN",
+        economic_data: "🏭 DONNÉES ÉCONOMIQUES",
+        affected: "Pop. Touchée",
+        displacement: "Risque Déplacement",
+        density: "Densité",
+        hdi: "IDH",
+        econ_pot: "Potentiel Éco.",
+        rice_prod: "Prod. Riz",
+        greeting: "Bonjour. Connexion aux satellites météo en temps réel activée.<br>Tapez 'Scan Toamasina' pour voir les données live.",
+        region_found: "Région trouvée :",
+        default_reply: "Tapez le nom d'une région pour scanner."
+    },
+    en: {
+        select_country: "Select or type a region...",
+        scan_risks: "SCAN RISKS (LIVE)",
+        ai_assistant: "AI Assistant (Live Data)",
+        scraping: "🌐 Connecting to Open-Meteo API...",
+        report_title: "📊 LIVE REPORT - ",
+        wind_brought: "Max Wind (6h)",
+        rain_brought: "Total Rain (6h)",
+        flood_severity: "Flood Severity",
+        submerged_area: "Submerged Area (Est.)",
+        human_impact: "⚠️ HUMAN IMPACT",
+        economic_data: "🏭 ECONOMIC DATA",
+        affected: "Pop. Affected",
+        displacement: "Displacement Risk",
+        density: "Density",
+        hdi: "HDI",
+        econ_pot: "Eco. Potential",
+        rice_prod: "Rice Prod.",
+        greeting: "Hello. Real-time weather satellite connection enabled.<br>Type 'Scan Toamasina' to see live data.",
+        region_found: "Region found:",
+        default_reply: "Type a region name to scan."
+    }
+};
+
+let currentLang = 'fr';
+let currentCountryKey = null;
+let map, markers = {};
+
+/**
+ * INITIALISATION CARTE
+ */
+function initMap() {
+    map = L.map('map-container').setView([-18.7, 46.8], 6);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap',
+        maxZoom: 18
+    }).addTo(map);
+
+    Object.keys(DATA_HUB).forEach(key => {
+        const country = DATA_HUB[key];
+        if (key === 'madagascar') {
+            country.regions.forEach(reg => {
+                const marker = L.marker(reg.coords).addTo(map);
+                marker.bindPopup(`<b>${reg.name[currentLang]}</b>`);
+                marker.on('click', () => selectCountry(key, reg));
+                markers[reg.name[currentLang].toLowerCase()] = { marker, key, region: reg };
+            });
+            const mainMarker = L.marker(country.coords).addTo(map);
+            mainMarker.bindPopup(`<b>${country.name[currentLang]}</b>`);
+            mainMarker.on('click', () => selectCountry(key));
+            markers[key] = { marker: mainMarker, key };
+        } else {
+            const marker = L.marker(country.coords).addTo(map);
+            marker.bindPopup(`<b>${country.name[currentLang]}</b>`);
+            marker.on('click', () => selectCountry(key));
+            markers[key] = { marker, key };
+        }
+    });
+}
+
+/**
+ * CONNEXION API OPEN-METEO
+ */
+async function fetchLiveWeather(lat, lon) {
+    try {
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=rain,wind_speed_10m,weather_code&forecast_hours=6&timezone=auto`;
+        const response = await fetch(url);
+        const data = await response.json();
+        const hourly = data.hourly;
+        
+        let maxWind = 0;
+        let totalRain = 0;
+        let weatherCode = 0; 
+
+        for (let i = 0; i < hourly.rain.length; i++) {
+            const rain = hourly.rain[i] || 0;
+            const wind = hourly.wind_speed_10m[i] || 0;
+            const code = hourly.weather_code[i] || 0;
+            totalRain += rain;
+            if (wind > maxWind) maxWind = wind;
+            if (code > weatherCode) weatherCode = code;
+        }
+
+        totalRain = Math.round(totalRain * 10) / 10; 
+        maxWind = Math.round(maxWind);
+
+        let intensity = "Faible";
+        let severity = "Faible";
+        let submerged = "0 km²";
+
+        if (maxWind > 118) { intensity = "Catégorie 4+"; severity = "Catastrophique"; submerged = ">100 km²"; }
+        else if (maxWind > 89) { intensity = "Catégorie 3"; severity = "Très Sévère"; submerged = "50-100 km²"; }
+        else if (maxWind > 60) { intensity = "Tempête"; severity = "Sévère"; submerged = "10-50 km²"; }
+        else if (totalRain > 20) { severity = "Modérée"; submerged = "<10 km²"; }
+        else if (totalRain > 5) { severity = "Faible"; }
+
+        return { rain: totalRain, wind: maxWind, intensity, severity, submerged, live: true };
+
+    } catch (error) {
+        console.error("API Error", error);
+        return null; 
+    }
+}
+
+/**
+ * LOGIQUE DE RECHERCHE
+ */
+function findEntity(text) {
+    const search = text.toLowerCase().trim();
+    for(let key in DATA_HUB) {
+        const name = DATA_HUB[key].name[currentLang].toLowerCase();
+        if (name.includes(search) || search.includes(name)) return { type: 'country', key: key };
+    }
+    for(let key in DATA_HUB) {
+        const regions = DATA_HUB[key].regions;
+        for(let r of regions) {
+            const rName = r.name[currentLang].toLowerCase();
+            if (rName.includes(search) || search.includes(rName)) return { type: 'region', key: key, region: r };
+        }
+    }
+    return null;
+}
+
+/**
+ * ACTION SÉLECTION & SCAN
+ */
+async function selectCountry(key, specificRegion = null) {
+    currentCountryKey = key;
+    const country = DATA_HUB[key];
+    const targetCoords = specificRegion ? specificRegion.coords : country.coords;
+    
+    map.flyTo(targetCoords, 7);
+    
+    const sidebar = document.getElementById('sidebar');
+    sidebar.classList.remove('collapsed');
+    sidebar.classList.add('open');
+    document.getElementById('sidebar-toggle').innerHTML = "◀";
+    
+    const name = specificRegion ? specificRegion.name[currentLang] : country.name[currentLang];
+    document.getElementById('current-country-display').innerText = name;
+
+    addMsg(getTrans('scraping'), 'bot');
+    
+    const weatherData = await fetchLiveWeather(targetCoords[0], targetCoords[1]);
+    
+    const report = generateReport(key, specificRegion, weatherData);
+    addMsg(report.html, 'bot');
+    if(voiceEngine.isActive) voiceEngine.speak(report.text);
+}
+
+/**
+ * LOGIQUE DE L'INTERFACE
+ */
+function changeLang(lang) {
+    currentLang = lang;
+    document.getElementById('lang-fr').classList.toggle('active', lang === 'fr');
+    document.getElementById('lang-en').classList.toggle('active', lang === 'en');
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (TRANSLATIONS[lang][key]) el.innerText = TRANSLATIONS[lang][key];
+    });
+    const ph = lang === 'fr' ? "Commande: Scan Toamasina..." : "Command: Scan Toamasina...";
+    document.getElementById('user-input').placeholder = ph;
+    if (currentCountryKey) {
+        document.getElementById('current-country-display').innerText = DATA_HUB[currentCountryKey].name[lang];
+    } else {
+        document.getElementById('current-country-display').innerText = TRANSLATIONS[lang].select_country;
+    }
+}
+
+function getTrans(key) { return TRANSLATIONS[currentLang][key] || key; }
+
+function addMsg(html, type) {
+    const div = document.createElement('div');
+    div.className = `message ${type}-msg`;
+    div.innerHTML = html;
+    const history = document.getElementById('chat-history');
+    history.appendChild(div);
+    history.scrollTop = history.scrollHeight;
+}
+
+/**
+ * GESTION DU MODAL (CRÉDITS)
+ */
+function toggleCreditsModal() {
+    const modal = document.getElementById('credits-modal');
+    modal.classList.toggle('show');
+}
+
+window.onclick = function(event) {
+    const modal = document.getElementById('credits-modal');
+    if (event.target == modal) {
+        modal.classList.remove('show');
+    }
+}
+
+/**
+ * GÉNÉRATION RAPPORT
+ */
+function generateReport(key, specificRegion, liveWeather) {
+    const data = DATA_HUB[key];
+    const t = TRANSLATIONS[currentLang];
+    
+    let weather = liveWeather;
+    if (!weather) {
+        weather = { rain: 50, wind: 40, intensity: "Simulé", severity: "Modérée", submerged: "N/A", live: false };
+    }
+
+    let html = "";
+    let text = "";
+    const regionsToDisplay = specificRegion ? [specificRegion] : data.regions;
+    const title = specificRegion ? t.region_found + " " + specificRegion.name[currentLang] : t.report_title + data.name[currentLang];
+
+    const liveBadge = weather.live ? `<span class="live-badge">LIVE</span>` : `<span style="background:#555; color:#aaa; padding:2px 6px; border-radius:4px; font-size:0.65rem;">SIMULATION</span>`;
+
+    html += `<strong>${title} ${liveBadge}</strong><br><br>`;
+    text += `${title}. `;
+
+    regionsToDisplay.forEach(reg => {
+        let currentWeather = weather;
+        let currentSeverityClass = "modere";
+        
+        if (currentWeather.severity.includes("Catastrophique")) currentSeverityClass = "critique";
+        else if (currentWeather.severity.includes("Sévère")) currentSeverityClass = "eleve";
+
+        html += `
+        <div class="report-card ${currentSeverityClass}">
+            <div class="report-header">
+                <span>${reg.name[currentLang]}</span>
+                <span style="font-size:0.7em; text-transform:uppercase; color:var(--accent-blue);">${currentWeather.intensity}</span>
+            </div>
+            
+            <div class="data-grid">
+                <div>${t.wind_brought}<span class="data-val">${currentWeather.wind} km/h</span></div>
+                <div>${t.rain_brought}<span class="data-val">${currentWeather.rain} mm</span></div>
+                <div>${t.submerged_area}<span class="data-val" style="color:var(--accent-blue)">${currentWeather.submerged}</span></div>
+                <div>${t.flood_severity}<span class="data-val">${currentWeather.severity}</span></div>
+            </div>
+
+            <div class="tech-section">
+                <div class="tech-label">${t.human_impact}</div>
+                <div class="tech-row"><span>${t.affected}:</span> <strong>${reg.pop.toLocaleString()}</strong></div>
+                <div class="tech-row"><span>${t.density}:</span> <span>${reg.density}</span></div>
+                <div class="tech-row"><span>${t.displacement}:</span> <span style="color:${currentSeverityClass === 'critique' ? 'var(--accent-red)' : 'white'}">${reg.flood_risk}</span></div>
+            </div>
+
+            <div class="tech-section">
+                <div class="tech-label">${t.economic_data}</div>
+                <div class="tech-row"><span>${t.econ_pot}:</span> <span>${reg.econ}</span></div>
+                <div class="tech-row"><span>${t.rice_prod}:</span> <span class="rice-badge">${reg.rice_prod}</span></div>
+            </div>
+        </div>`;
+        
+        text += `Region ${reg.name[currentLang]}: Live Wind ${currentWeather.wind} km/h, Rain ${currentWeather.rain}mm. Risk is ${currentWeather.severity}.`;
+    });
+
+    return { html, text };
+}
+
+/**
+ * VOICE ENGINE
+ */
+class VoiceEngine {
+    constructor() {
+        this.synth = window.speechSynthesis;
+        this.btn = document.getElementById('voice-btn');
+        this.isActive = false;
+        this.voice = null;
+        this.initVoices();
+        if (speechSynthesis.onvoiceschanged !== undefined) speechSynthesis.onvoiceschanged = this.initVoices.bind(this);
+        this.btn.addEventListener('click', () => this.toggle());
+    }
+    initVoices() { const voices = this.synth.getVoices(); this.updateVoiceForLang(); }
+    updateVoiceForLang() { 
+        const voices = this.synth.getVoices(); 
+        const langCode = currentLang === 'fr' ? 'fr' : 'en';
+        this.voice = voices.find(v => v.lang.startsWith(langCode)) || voices[0];
+    }
+    toggle() {
+        this.isActive = !this.isActive;
+        this.btn.innerHTML = this.isActive ? "🔊" : "🔇";
+        this.btn.classList.toggle('speaking', this.isActive);
+        if (!this.isActive) this.synth.cancel();
+    }
+    speak(txt) {
+        if (!this.isActive) return;
+        this.synth.cancel();
+        this.updateVoiceForLang();
+        const utter = new SpeechSynthesisUtterance(txt);
+        if (this.voice) utter.voice = this.voice;
+        utter.lang = currentLang === 'fr' ? 'fr-FR' : 'en-US';
+        utter.rate = 1.0;
+        this.synth.speak(utter);
+    }
+}
+
+const voiceEngine = new VoiceEngine();
+
+function toggleSidebarMobile() {
+    const sidebar = document.getElementById('sidebar');
+    sidebar.classList.toggle('open');
+    setTimeout(() => { map.invalidateSize(); }, 350);
+}
+
+const sidebar = document.getElementById('sidebar');
+const toggleBtn = document.getElementById('sidebar-toggle');
+
+toggleBtn.addEventListener('click', () => {
+    sidebar.classList.toggle('collapsed');
+    toggleBtn.innerHTML = sidebar.classList.contains('collapsed') ? "▶" : "◀";
+    setTimeout(() => { map.invalidateSize(); }, 310);
+});
+
+document.getElementById('scan-btn').addEventListener('click', () => {
+    if (!currentCountryKey) {
+        addMsg(`<span style="color:yellow">⚠️ ${getTrans('select_country')}</span>`, 'bot');
+        return;
+    }
+    selectCountry(currentCountryKey);
+});
+
+document.getElementById('send-btn').addEventListener('click', handleChat);
+document.getElementById('user-input').addEventListener('keypress', (e) => { if(e.key === 'Enter') handleChat(); });
+
+async function handleChat() {
+    const input = document.getElementById('user-input');
+    const text = input.value.trim();
+    if (!text) return;
+    
+    addMsg(text, 'user');
+    input.value = '';
+
+    const entity = findEntity(text);
+    
+    if (entity) {
+        await selectCountry(entity.key, entity.region);
+        return;
+    }
+
+    let reply = getTrans('default_reply');
+    const lower = text.toLowerCase();
+    
+    if (currentLang === 'fr') {
+        if (lower.match(/bonjour|salut/)) reply = "Bonjour. Les données sont en temps réel via API.";
+        if (lower.match(/merci/)) reply = "De rien.";
+    } else {
+        if (lower.match(/hello|hi/)) reply = "Hello. Data is real-time via API.";
+        if (lower.match(/thanks/)) reply = "You're welcome.";
+    }
+
+    addMsg(reply, 'bot');
+    voiceEngine.speak(reply);
+}
+
+// ==========================================
+// CODE PWA (SERVICE WORKER & INSTALLATION)
+// ==========================================
+
+// 1. Enregistrement du Service Worker
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js')
+            .then(registration => {
+                console.log('Service Worker enregistré avec succès: ', registration);
+            })
+            .catch(error => {
+                console.log('Erreur lors de l\'enregistrement du Service Worker: ', error);
+            });
+    });
+}
+
+// 2. Logique du bouton "Installer l'App"
+let deferredPrompt;
+const installBtn = document.getElementById('pwa-install-btn');
+
+window.addEventListener('beforeinstallprompt', (e) => {
+    // Empêcher l'invite par défaut du navigateur
+    e.preventDefault();
+    // Sauvegarder l'événement pour le déclencher plus tard
+    deferredPrompt = e;
+    // Afficher le bouton d'installation
+    installBtn.style.display = 'block';
+});
+
+installBtn.addEventListener('click', async () => {
+    if (!deferredPrompt) return;
+    
+    // Afficher l'invite d'installation native
+    deferredPrompt.prompt();
+    
+    // Attendre la réponse de l'utilisateur
+    const { outcome } = await deferredPrompt.userChoice;
+    
+    console.log(`L'utilisateur a répondu: ${outcome}`);
+    
+    // Si l'utilisateur a accepté, on cache le bouton
+    if (outcome === 'accepted') {
+        installBtn.style.display = 'none';
+    }
+    
+    // Réinitialiser l'invite
+    deferredPrompt = null;
+});
+
+// Masquer le bouton si l'app est déjà installée
+window.addEventListener('appinstalled', () => {
+    installBtn.style.display = 'none';
+});
+
+// Init Application
+initMap();
+addMsg(TRANSLATIONS['fr'].greeting, 'bot');
+
+</script>
+</body>
+</html>
