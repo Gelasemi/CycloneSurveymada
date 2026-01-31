@@ -1,7 +1,6 @@
 import streamlit as st
 import folium
 import requests
-import pandas as pd
 from datetime import datetime
 
 # ==========================================
@@ -255,8 +254,10 @@ with col1:
                 tooltip=r_name
             ).add_to(m)
     
-    # Rendu de la carte
-    st.components.html(m._repr_html_(), height=600)
+    # --- CORRECTION ICI : UTILISER V1.HTML ---
+    # On encapsule l'HTML de Folium dans st.components.v1.html
+    map_html = m._repr_html_()
+    st.components.v1.html(map_html, height=600, scrolling=False)
 
 with col2:
     # ZONE DE CHAT / COMMANDE
@@ -270,10 +271,7 @@ with col2:
         label_visibility="collapsed"
     )
 
-    # Traitement de la commande (Submit via streamlit rerun pattern simulation)
-    # Dans Streamlit classique, on ne peut pas trigger un event "Enter" facilement sans un bouton formel, 
-    # mais pour l'effet "Chat", on traite l'input comme une requête.
-    
+    # Traitement de la commande
     if user_input:
         entity = find_entity(user_input, st.session_state.lang)
         
@@ -284,7 +282,7 @@ with col2:
             else:
                 st.session_state.selected_region = None
             
-            # Ajouter à l'historique (Simulation visuelle)
+            # Ajouter à l'historique
             timestamp = datetime.now().strftime("%H:%M")
             st.session_state.history.append(f"**User [{timestamp}]:** {user_input}")
             
@@ -303,7 +301,6 @@ with col2:
             region_data = st.session_state.selected_region if st.session_state.selected_region else None
             
             if region_data:
-                # Carte rapport (HTML)
                 report_html = f"""
                 <div class='report-card'>
                     <h4 style='color:var(--accent-blue)'>{t['found_region']} {region_data['name'][st.session_state.lang]} {badge}</h4>
@@ -331,11 +328,9 @@ with col2:
                 bot_msg = f"**Bot [{timestamp}]:**\n{t['scraping']}\n{report_html}"
                 st.session_state.history.append(bot_msg)
             else:
-                # Cas Pays (Résumé global)
-                st.session_state.history.append(f"**Bot [{timestamp}]:** 🌍 Rapport global pour {DATA_HUB[st.session_state.selected_key]['name'][st.session_state.lang]}. Veuillez sélectionner une région précise pour les détails.")
+                st.session_state.history.append(f"**Bot [{timestamp}]:** 🌍 Rapport global pour {DATA_HUB[st.session_state.selected_key]['name'][st.session_state.lang]}. Veuillez sélectionner une région précise.")
 
         else:
-            # Pas d'entité trouvée -> Réponse par défaut
             if user_input.lower() in ['bonjour', 'hello']:
                 reply = "Bonjour. Comment puis-je vous aider ?"
             elif user_input.lower() in ['merci', 'thanks']:
@@ -346,7 +341,7 @@ with col2:
             timestamp = datetime.now().strftime("%H:%M")
             st.session_state.history.append(f"**Bot [{timestamp}]:** {reply}")
 
-    # Affichage de l'historique du chat (Style Streamlit)
+    # Affichage de l'historique
     if st.button("Nouvelle Analyse", key="new_scan"):
         st.session_state.history = []
         st.session_state.selected_key = None
@@ -355,10 +350,9 @@ with col2:
 
     st.markdown("---")
     for msg in reversed(st.session_state.history):
-        # Conversion simple Markdown vers HTML pour le style
         st.markdown(msg, unsafe_allow_html=True)
 
-# Script JS pour la voix (Speech Synthesis) - Expérimental
+# Script JS pour la voix
 st.components.v1.html(
     """
     <script>
